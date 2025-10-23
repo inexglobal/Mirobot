@@ -9,13 +9,15 @@ UART_Mirobot::UART_Mirobot(){
 void UART_Mirobot::serialInit(int serialPort){
   commMode = 0;
   mirobotSerialPort = serialPort;
-  switch(mirobotSerialPort){
+ /* switch(mirobotSerialPort){
     case 0: serial = &Serial; break;
     case 1: serial = &Serial1; break;
     case 2: serial = &Serial2; break;
    // case 3: serial = &Serial3; break;
     default:serial = &Serial; break;
   }
+  */
+  serial = &Serial1;
   serial->begin(115200);
 }
 
@@ -141,7 +143,9 @@ void UART_Mirobot::setCmdTimeout(long cmdTimeout){
 void UART_Mirobot::sendMsg(String gcode, bool check){
   if(commMode == 0){
 	while(serial->read() >= 0){};
-    if(serial == &Serial||serialMonitoringMode == 0) serial->println(gcode);
+    if(serial == reinterpret_cast<HardwareSerial*>(&Serial)||serialMonitoringMode == 0) {
+    serial->println(gcode);
+    }
     else{
       serial->println(gcode);
       Serial.println("Send message: " + gcode);
@@ -150,7 +154,8 @@ void UART_Mirobot::sendMsg(String gcode, bool check){
     strMsg = "";
     while(strMsg.indexOf("ok")<0&&strMsg.indexOf("State")<0&&check&&strMsg.length()!=2){
       //如果串口中有数据则全部读取
-      if(serial->available()) strMsg += serial->readString();
+      //if(serial->available()) strMsg += serial->readString();
+      if(serial->available()) strMsg += serial->readStringUntil('/r/n');
       //如果等待结束符超时则跳出
       if((millis()-rtime)>=(mirobotCmdTimeout)){
         strMsg += "---Timeout---";
@@ -158,15 +163,17 @@ void UART_Mirobot::sendMsg(String gcode, bool check){
       }
       delay(100);
     }
-    if(serial != &Serial&&serialMonitoringMode == 1){
+    if(serial != reinterpret_cast<HardwareSerial*>(&Serial)&&serialMonitoringMode == 1){
       Serial.print("Mirobot: ");
       Serial.println(strMsg);
     }
   }
   else{
     String rs485Cmd ="@" + address + gcode;
-	while(Serial1.read() >= 0){};
+	  while(Serial1.read() >= 0){};
     Serial1.println(rs485Cmd);
+    Serial1.flush();
+    delay(50);
     if(serialMonitoringMode == 1){
       Serial.print("RS485 message: ");
       Serial.println(rs485Cmd);
@@ -175,13 +182,23 @@ void UART_Mirobot::sendMsg(String gcode, bool check){
     strMsg = "";
     while(strMsg.indexOf("ok")<0&&strMsg.indexOf("State")<0&&check&&strMsg.length()!=2){
       //如果串口中有数据则全部读取
-      if(Serial1.available()) strMsg = Serial1.readString();
+      //if(Serial1.available()) strMsg = Serial1.readString();
+     // if(Serial1.available()) strMsg = Serial1.readStringUntil('/r/n');
+     while(Serial1.available()){
+        char c = Serial1.read();
+       // if (c == '\n') {
+         // Serial.println(serialBuffer);
+       // }else if (c != '\r') {
+        if (c != '\r') {
+          strMsg += c;  // เก็บตัวอักษรใน buffer
+        }
+      }
       //如果等待结束符超时则跳出
       if((millis()-rtime)>=(mirobotCmdTimeout)){
         strMsg += "---Timeout---";
         break;
       }
-      delay(100);
+      //delay(100);
     }
     if(serialMonitoringMode == 1){
       Serial.print("Received: ");
@@ -202,6 +219,32 @@ int UART_Mirobot::getStatus(){
   else Status = Offline;
   return Status;
 }
+int UART_Mirobot::getResponse(char delimiter, String values[], int maxValues) {
+  String msg = strMsg;
+ // msg.trim(); // ตัด \r\n และช่องว่าง
+
+  // ตัด "ok" ด้านท้ายถ้ามี
+  if (msg.endsWith("ok")) {
+    msg.remove(msg.length() - 2);
+  }
+
+  int start = 0;
+  int end = msg.indexOf(delimiter);
+  int count = 0;
+
+  while (end != -1 && count < maxValues) {
+    values[count++] = msg.substring(start, end);
+    start = end + 1;
+    end = msg.indexOf(delimiter, start);
+  }
+
+  // ค่าสุดท้าย
+  if (start < msg.length() && count < maxValues) {
+    values[count++] = msg.substring(start);
+  }
+
+  return count; // คืนจำนวนค่า
+}
 
 void UART_Mirobot::runFile(String fileName){
   while(getStatus() != Idle && getStatus() != Alarm);
@@ -213,9 +256,10 @@ void UART_Mirobot::runFile(String fileName){
 
 /*****************************************/
 
-void RS485_Mirobot::rs485Init(int add, long baudRate){
+void RS485_Mirobot::rs485Init(int add, long baudRate,int RX_PIN,int TX_PIN){
   commMode = 1;
   address = String(add);
   if(address.length()<2) address = "0" + address;
-  Serial1.begin(baudRate);
+  pinMode(RX_PIN, INPUT_PULLUP);
+  Serial1.begin(baudRate, SERIAL_8N1, RX_PIN, TX_PIN);
 }

@@ -51,6 +51,7 @@ class UART_Mirobot{
     void moveRail(float d, bool motionMode = ABS);    //滑轨运动控制
 
     int getStatus();  //获取机械臂工作状态，0/1/2/3/4/5： 0机械臂离线 1正常 2锁定 3复位中 4设备忙 5运行中 
+    int getResponse(char delimiter, String values[], int maxValues);
     void runFile(String fileName);  //运行控制器中存储的Gcode文件
     void sendMsg(String gcode, bool check = ON);
 
@@ -67,7 +68,7 @@ class UART_Mirobot{
 
 class RS485_Mirobot: public UART_Mirobot{
   public:
-    void rs485Init(int add = 1, long baudRate = 115200);
+    void rs485Init(int add = 1, long baudRate = 115200, int RX_PIN = 4, int TX_PIN = 5);
 
 };
 
